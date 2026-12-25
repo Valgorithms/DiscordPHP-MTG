@@ -14,7 +14,7 @@
         "ext-sodium": "*",
         "ext-zlib": "*",
         "team-reflex/discord-php": "* || dev-master",
-        "discord-php/http": "dev-master as 10.9.10",
+        "discord-php/http": "^10.9.11",
         "react/http": "^1.9",
         "valgorithms/rigmesh-client-php": "^0.1 || dev-master",
         "valgorithms/rigmesh-protocol": "dev-master",
