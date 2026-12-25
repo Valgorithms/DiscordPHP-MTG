@@ -512,7 +512,7 @@ class Database
     protected function install(): PromiseInterface
     {
         $directory = dirname($this->path);
-        if (! is_dir($directory) && ! @mkdir($directory, 0777, true) && ! is_dir($directory)) {
+        if (! is_dir($directory) && ! @mkdir($directory, 0755, true) && ! is_dir($directory)) {
             return reject(new \RuntimeException("Cannot create the {$this->label()} directory {$directory}."));
         }
 
@@ -604,6 +604,8 @@ class Database
             ->requestStreaming('GET', $url, ['User-Agent' => $this->http->getUserAgent()])
             ->then(function (ResponseInterface $response) use (&$file, $url): PromiseInterface {
                 if ($response->getStatusCode() !== 200) {
+                    $response->getBody()->close();
+
                     throw new \RuntimeException("GET {$url} answered HTTP {$response->getStatusCode()}.");
                 }
 
@@ -631,6 +633,11 @@ class Database
     {
         $deferred = new Deferred(fn () => $body->close());
         $inflate = inflate_init(ZLIB_ENCODING_GZIP);
+        if ($inflate === false) {
+            $body->close();
+
+            return reject(new \RuntimeException("Unable to initialize gzip inflation for the {$this->label()}."));
+        }
         $received = 0;
         $logged = 0;
 
