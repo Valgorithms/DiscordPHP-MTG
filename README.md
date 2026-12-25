@@ -18,6 +18,7 @@ Slash commands, right-click commands and Components V2 messages, usable in serve
 | `/deck show <deck>` · `/deck search …` | Preconstructed decks grouped by card type, and **Export decklist** for MTG Arena, Moxfield or Archidekt. |
 | Right-click a message → **Find cards** | Looks up every `[[Card Name]]` (or `[[Card Name\|SET]]`) in it, or the whole message as one name. |
 | `/help` · `/about` · `/invite` · `/ping` | The guide; where the data comes from and how fresh it is; install links; latency. |
+| `/mesh <subcommand>` | Inspect and self-test the optional Rigmesh RAM cache, signed audit log, backups, shard coordinator, and loopback daemon IPC (Manage Server; mutations owner-only via `OWNER_ID`). |
 
 The bot can also answer `[[Card Name]]` wherever it's written: set `MTG_INLINE_LOOKUPS=1` after turning on the privileged **Message Content** intent for the application in the Discord Developer Portal.
 
@@ -31,7 +32,7 @@ MTGJSON publishes whole files rather than a query API, so the client keeps a loc
 
 ## Requirements
 
-- PHP 8.3 or higher, with the `pdo_sqlite` and `zlib` extensions
+- PHP 8.6 or higher, with the `pdo_sqlite`, `sodium`, and `zlib` extensions
 - Composer
 - About 1.4 GB of free disk space for the MTGJSON build (twice its size while a new one is swapped in)
 
@@ -59,6 +60,11 @@ MTGJSON publishes whole files rather than a query API, so the client keeps a loc
    ```powershell
    composer run-script phpacker
    ```
+4. Optionally run the Rigmesh subsystem self-test (no Discord token required):
+   ```powershell
+   composer rigmesh:selftest
+   ```
+   Backups created by `/mesh backup` strictly allowlist `rigmesh-audit.jsonl` (and optional `state.json`), and always exclude `.env`, `config.json`, `rigmesh-identity.json`, and the rebuildable `AllPrintings.sqlite` / `prices.sqlite` builds.
 
 ### As a library
 

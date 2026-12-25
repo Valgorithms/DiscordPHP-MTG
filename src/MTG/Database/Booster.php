@@ -116,6 +116,9 @@ class Booster
             .' LEFT JOIN "cards" AS "c" ON "c"."uuid" = "s"."cardUuid" WHERE "s"."setCode" = ? AND "s"."boosterName" = ?',
             [$setCode, $type]
         ) as $card) {
+            if (! isset($sheets[$card['sheetName']])) {
+                continue;
+            }
             $sheets[$card['sheetName']]['cards'][$card['cardUuid']] = ['weight' => (int) $card['cardWeight'], 'colors' => (string) $card['colors']];
         }
 
@@ -151,7 +154,9 @@ class Booster
         if ($picks >= array_sum($weights)) {
             $all = [];
             foreach ($weights as $uuid => $weight) {
-                array_push($all, ...array_fill(0, $weight, (string) $uuid));
+                if ($weight > 0) {
+                    array_push($all, ...array_fill(0, $weight, (string) $uuid));
+                }
             }
 
             return $all;
@@ -198,6 +203,10 @@ class Booster
      */
     public static function weighted(array $weights): int|string
     {
+        if ($weights === []) {
+            throw new \InvalidArgumentException('Cannot pick from an empty weight map.');
+        }
+
         $roll = random_int(1, max(1, array_sum($weights)));
 
         foreach ($weights as $key => $weight) {

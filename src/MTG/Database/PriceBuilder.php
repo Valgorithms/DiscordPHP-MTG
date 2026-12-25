@@ -113,39 +113,60 @@ final class PriceBuilder
     {
         [$columns, $rows] = self::flatten($data);
 
-        if (is_file($path)) {
-            unlink($path);
+        $tmpPath = $path.'.tmp';
+        if (is_file($tmpPath)) {
+            @unlink($tmpPath);
         }
 
-        $pdo = new PDO('sqlite:'.$path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $pdo->exec('PRAGMA journal_mode = OFF');
-        $pdo->exec('PRAGMA synchronous = OFF');
+        try {
+            $pdo = new PDO('sqlite:'.$tmpPath, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $pdo->exec('PRAGMA journal_mode = OFF');
+            $pdo->exec('PRAGMA synchronous = OFF');
 
-        $pdo->exec('CREATE TABLE "meta" ("date" TEXT, "version" TEXT)');
-        $pdo->prepare('INSERT INTO "meta" ("date", "version") VALUES (?, ?)')->execute([$meta['date'] ?? null, $meta['version'] ?? null]);
+            $pdo->exec('CREATE TABLE "meta" ("date" TEXT, "version" TEXT)');
+            $pdo->prepare('INSERT INTO "meta" ("date", "version") VALUES (?, ?)')->execute([$meta['date'] ?? null, $meta['version'] ?? null]);
 
-        $pdo->exec('CREATE TABLE "priceColumns" ("column" TEXT PRIMARY KEY, "medium" TEXT, "provider" TEXT, "kind" TEXT, "finish" TEXT, "currency" TEXT)');
-        $insert = $pdo->prepare('INSERT INTO "priceColumns" VALUES (?, ?, ?, ?, ?, ?)');
-        foreach ($columns as $column => $info) {
-            $insert->execute([$column, $info['medium'], $info['provider'], $info['kind'], $info['finish'], $info['currency']]);
-        }
-
-        $names = array_keys($columns);
-        $quoted = array_map(fn (string $column) => '"'.str_replace('"', '""', $column).'"', $names);
-        $pdo->exec('CREATE TABLE "prices" ("uuid" TEXT PRIMARY KEY'.implode('', array_map(fn ($column) => ", {$column} REAL", $quoted)).') WITHOUT ROWID');
-
-        $insert = $pdo->prepare('INSERT INTO "prices" ("uuid", '.implode(', ', $quoted).') VALUES (?'.str_repeat(', ?', count($names)).')');
-        $pdo->beginTransaction();
-        foreach ($rows as $uuid => $row) {
-            $values = [$uuid];
-            foreach ($names as $column) {
-                $values[] = $row[$column] ?? null;
+            $pdo->exec('CREATE TABLE "priceColumns" ("column" TEXT PRIMARY KEY, "medium" TEXT, "provider" TEXT, "kind" TEXT, "finish" TEXT, "currency" TEXT)');
+            $insert = $pdo->prepare('INSERT INTO "priceColumns" VALUES (?, ?, ?, ?, ?, ?)');
+            foreach ($columns as $column => $info) {
+                $insert->execute([$column, $info['medium'], $info['provider'], $info['kind'], $info['finish'], $info['currency']]);
             }
-            $insert->execute($values);
-        }
-        $pdo->commit();
 
-        $pdo->exec('VACUUM');
+            $names = array_keys($columns);
+            $quoted = array_map(fn (string $column) => '"'.str_replace('"', '""', $column).'"', $names);
+            $columnDefs = $quoted === [] ? '' : implode('', array_map(fn ($column) => ", {$column} REAL", $quoted));
+            $pdo->exec('CREATE TABLE "prices" ("uuid" TEXT PRIMARY KEY'.$columnDefs.') WITHOUT ROWID');
+
+            $insertSql = $quoted === []
+                ? 'INSERT INTO "prices" ("uuid") VALUES (?)'
+                : 'INSERT INTO "prices" ("uuid", '.implode(', ', $quoted).') VALUES (?'.str_repeat(', ?', count($names)).')';
+            $insert = $pdo->prepare($insertSql);
+            $pdo->beginTransaction();
+            foreach ($rows as $uuid => $row) {
+                $values = [$uuid];
+                foreach ($names as $column) {
+                    $values[] = $row[$column] ?? null;
+                }
+                $insert->execute($values);
+            }
+            $pdo->commit();
+
+            $pdo->exec('VACUUM');
+            // Release the prepared statement handle before closing PDO so Windows unlocks the file for rename().
+            $insert = null;
+            $pdo = null;
+
+            // Replace atomically so a failed build never destroys an existing price database.
+            if (! @rename($tmpPath, $path)) {
+                throw new \RuntimeException("Cannot move the price build into place at {$path}.");
+            }
+        } catch (\Throwable $e) {
+            $insert = null;
+            $pdo = null;
+            @unlink($tmpPath);
+
+            throw $e;
+        }
 
         return count($rows);
     }

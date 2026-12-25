@@ -67,7 +67,7 @@ final class Help implements Module
         [
             'title' => 'Everything else',
             'lines' => [
-                '`/help` — this guide. `/about` — where the data comes from and how fresh it is. `/invite` — add the bot to a server or to your account. `/ping` — gateway latency.',
+                '`/help` — this guide. `/about` — where the data comes from and how fresh it is. `/invite` — add the bot to a server or to your account. `/ping` — gateway latency. `/mesh` — Rigmesh diagnostics and self-tests (Manage Server or owner).',
                 'Every command takes `hidden:true` to answer only you. Names, sets, keywords and formats autocomplete as you type.',
             ],
         ],
