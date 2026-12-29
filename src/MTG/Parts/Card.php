@@ -412,6 +412,58 @@ class Card extends Part
     }
 
     /**
+     * Gets the card face's image on Scryfall's CDN at the requested size.
+     *
+     * @param string      $size One of `small`, `normal`, `large`, `art_crop`, `border_crop`.
+     * @param string|null $face Explicit `front` or `back`, or null to derive from layout/side.
+     *
+     * @return string|null
+     *
+     * @since 1.2.0
+     */
+    public function imageUrl(string $size = self::IMAGE_SIZE, ?string $face = null): ?string
+    {
+        $id = ((array) ($this->attributes['identifiers'] ?? []))['scryfallId'] ?? null;
+
+        if (! is_string($id) || strlen($id) < 2) {
+            return null;
+        }
+
+        $size = strtolower($size);
+        if (! in_array($size, ['small', 'normal', 'large', 'art_crop', 'border_crop'], true)) {
+            $size = self::IMAGE_SIZE;
+        }
+
+        $face ??= in_array($this->attributes['layout'] ?? null, self::DOUBLE_FACED_LAYOUTS, true) && ! in_array($this->attributes['side'] ?? 'a', ['a', null], true)
+            ? 'back'
+            : 'front';
+
+        return "https://cards.scryfall.io/{$size}/{$face}/{$id[0]}/{$id[1]}/{$id}.jpg";
+    }
+
+    /**
+     * Gets the card's printed back image on Scryfall's CDN, from `identifiers.scryfallCardBackId`.
+     *
+     * @param string $size One of `small`, `normal`, `large`.
+     *
+     * @return string|null
+     *
+     * @since 1.2.0
+     */
+    public function cardBackUrl(string $size = self::IMAGE_SIZE): ?string
+    {
+        $id = ((array) ($this->attributes['identifiers'] ?? []))['scryfallCardBackId'] ?? null;
+
+        if (! is_string($id) || strlen($id) < 2) {
+            return null;
+        }
+
+        $size = in_array(strtolower($size), ['small', 'normal', 'large'], true) ? strtolower($size) : self::IMAGE_SIZE;
+
+        return "https://backs.scryfall.io/{$size}/{$id[0]}/{$id[1]}/{$id}.jpg";
+    }
+
+    /**
      * Gets the card face's image on Scryfall's CDN. The back face of a
      * double-faced card shares its front's Scryfall id.
      *
@@ -421,17 +473,7 @@ class Card extends Part
      */
     protected function getImageUrlAttribute(): ?string
     {
-        $id = ((array) ($this->attributes['identifiers'] ?? []))['scryfallId'] ?? null;
-
-        if (! is_string($id) || strlen($id) < 2) {
-            return null;
-        }
-
-        $face = in_array($this->attributes['layout'] ?? null, self::DOUBLE_FACED_LAYOUTS, true) && ! in_array($this->attributes['side'] ?? 'a', ['a', null], true)
-            ? 'back'
-            : 'front';
-
-        return 'https://cards.scryfall.io/'.self::IMAGE_SIZE."/{$face}/{$id[0]}/{$id[1]}/{$id}.jpg";
+        return $this->imageUrl(self::IMAGE_SIZE);
     }
 
     /**

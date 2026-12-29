@@ -18,7 +18,6 @@ use MTG\Http\Http;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use React\EventLoop\Loop;
-use React\Http\Browser;
 
 /**
  * The daily price build: flattening MTGJSON's prices, writing the SQLite
@@ -70,7 +69,7 @@ final class PriceTest extends TestCase
 
             $loop = Loop::get();
             $logger = new NullLogger();
-            $prices = new PriceDatabase($loop, $logger, new Http('', $loop, $logger, new React($loop)), new Browser(null, $loop), $path, 0);
+            $prices = new PriceDatabase($loop, $logger, new Http('', $loop, $logger, new React($loop, \MTG\Http\BrowserFactory::socketOptions())), \MTG\Http\BrowserFactory::create($loop), $path, 0);
             $prices->ready();
 
             $this->assertTrue($prices->isOpen());

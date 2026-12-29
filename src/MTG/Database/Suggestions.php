@@ -48,18 +48,32 @@ class Suggestions
     protected array $names = [];
 
     /**
-     * Sets, newest first: code → {name, releaseDate, type, boosters}.
+     * Sets, newest first: code → {name, codeLower, nameLower, releaseDate, type, boosters}.
      *
-     * @var array<string, array{name: string, releaseDate: ?string, type: ?string, boosters: bool}>
+     * @var array<string, array{name: string, codeLower: string, nameLower: string, releaseDate: ?string, type: ?string, boosters: bool}>
      */
     protected array $sets = [];
 
     /**
-     * Distinct keywords, sorted.
+     * Distinct keywords, sorted: lower case → display keyword.
+     *
+     * @var array<string, string>
+     */
+    protected array $keywords = [];
+
+    /**
+     * Distinct set types, sorted.
      *
      * @var string[]
      */
-    protected array $keywords = [];
+    protected array $setTypes = [];
+
+    /**
+     * Formats tracked in `cardLegalities`, sorted by label: key → {label, lower}.
+     *
+     * @var array<string, array{label: string, lower: string}>
+     */
+    protected array $formats = [];
 
     /**
      * @param Database $database The card build.
@@ -96,7 +110,7 @@ class Suggestions
                 continue;
             }
 
-            $tier = $at === 0 ? 0 : (preg_match('/[\s,\-\/(]/', $lower[$at - 1]) ? 1 : 2);
+            $tier = $at === 0 ? 0 : (str_contains(" \t\n\r,-/(", $lower[$at - 1]) ? 1 : 2);
             $ranked[$tier][] = $name;
         }
 
@@ -137,9 +151,9 @@ class Suggestions
                 continue;
             }
 
-            if ($typed !== '' && strtolower($code) === $typed) {
+            if ($typed !== '' && $set['codeLower'] === $typed) {
                 $exact[$code] = $this->setLabel($code, $set);
-            } elseif ($typed === '' || str_contains(strtolower($code), $typed) || str_contains(mb_strtolower($set['name']), $typed)) {
+            } elseif ($typed === '' || str_contains($set['codeLower'], $typed) || str_contains($set['nameLower'], $typed)) {
                 $matches[$code] = $this->setLabel($code, $set);
             }
 
@@ -195,10 +209,9 @@ class Suggestions
             return [];
         }
 
-        $types = array_unique(array_filter(array_column($this->sets, 'type')));
-        sort($types);
+        $typed = mb_strtolower(trim($typed));
 
-        return array_slice(array_values(array_filter($types, fn ($type) => $typed === '' || str_contains($type, mb_strtolower(trim($typed))))), 0, self::LIMIT);
+        return array_slice(array_values(array_filter($this->setTypes, static fn (string $type): bool => $typed === '' || str_contains($type, $typed))), 0, self::LIMIT);
     }
 
     /**
@@ -219,8 +232,8 @@ class Suggestions
         $prefix = [];
         $contains = [];
 
-        foreach ($this->keywords as $keyword) {
-            $at = $typed === '' ? 0 : mb_strpos(mb_strtolower($keyword), $typed);
+        foreach ($this->keywords as $lower => $keyword) {
+            $at = $typed === '' ? 0 : strpos($lower, $typed);
             if ($at === 0) {
                 $prefix[] = $keyword;
             } elseif ($at !== false) {
@@ -247,16 +260,16 @@ class Suggestions
         $typed = mb_strtolower(trim($typed));
         $formats = [];
 
-        foreach (array_keys($this->database->getColumns('cardLegalities')) as $format) {
-            $label = \MTG\Helpers\Text::format($format);
-            if ($format !== 'uuid' && ($typed === '' || str_contains($format, $typed) || str_contains(mb_strtolower($label), $typed))) {
-                $formats[$format] = $label;
+        foreach ($this->formats as $format => $entry) {
+            if ($typed === '' || str_contains($format, $typed) || str_contains($entry['lower'], $typed)) {
+                $formats[$format] = $entry['label'];
+            }
+            if (count($formats) >= self::LIMIT) {
+                break;
             }
         }
 
-        asort($formats);
-
-        return array_slice($formats, 0, self::LIMIT, true);
+        return $formats;
     }
 
     /**
@@ -292,24 +305,57 @@ class Suggestions
         }
 
         $sets = [];
+        $typeSet = [];
         foreach ($this->database->select(
             'SELECT "code", "name", "releaseDate", "type", EXISTS (SELECT 1 FROM "setBoosterContentWeights" AS "w" WHERE "w"."setCode" = "sets"."code") AS "boosters" FROM "sets" ORDER BY "releaseDate" DESC, "code"'
         ) as $row) {
-            $sets[$row['code']] = ['name' => (string) $row['name'], 'releaseDate' => $row['releaseDate'], 'type' => $row['type'], 'boosters' => (bool) $row['boosters']];
+            $name = (string) $row['name'];
+            $type = $row['type'];
+            if (is_string($type) && $type !== '') {
+                $typeSet[$type] = true;
+            }
+            $sets[$row['code']] = [
+                'name' => $name,
+                'codeLower' => strtolower((string) $row['code']),
+                'nameLower' => mb_strtolower($name),
+                'releaseDate' => $row['releaseDate'],
+                'type' => $type,
+                'boosters' => (bool) $row['boosters'],
+            ];
         }
+        $setTypes = array_keys($typeSet);
+        sort($setTypes);
 
-        $keywords = [];
+        $rawKeywords = [];
         foreach ($this->database->select('SELECT DISTINCT "keywords" FROM "cards" WHERE "keywords" IS NOT NULL AND "keywords" != \'\'') as $row) {
             foreach (explode(', ', $row['keywords']) as $keyword) {
-                $keywords[$keyword] = true;
+                $rawKeywords[$keyword] = true;
             }
         }
-        $keywords = array_keys($keywords);
-        sort($keywords);
+        $sortedKeywords = array_keys($rawKeywords);
+        sort($sortedKeywords);
+        $keywords = [];
+        foreach ($sortedKeywords as $keyword) {
+            $keywords[mb_strtolower($keyword)] = $keyword;
+        }
+
+        $formatLabels = [];
+        foreach (array_keys($this->database->getColumns('cardLegalities')) as $format) {
+            if ($format !== 'uuid') {
+                $formatLabels[$format] = \MTG\Helpers\Text::format($format);
+            }
+        }
+        asort($formatLabels);
+        $formats = [];
+        foreach ($formatLabels as $format => $label) {
+            $formats[$format] = ['label' => $label, 'lower' => mb_strtolower($label)];
+        }
 
         $this->names = $names;
         $this->sets = $sets;
+        $this->setTypes = $setTypes;
         $this->keywords = $keywords;
+        $this->formats = $formats;
         $this->version = $this->database->getVersion();
 
         return true;

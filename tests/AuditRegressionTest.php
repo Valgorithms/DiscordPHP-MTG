@@ -111,7 +111,7 @@ final class AuditRegressionTest extends TestCase
 
         $loop = Loop::get();
         $logger = new NullLogger();
-        $db = new Database($loop, $logger, new Http('', $loop, $logger), new Browser(null, $loop), $dbPath, 0);
+        $db = new Database($loop, $logger, new Http('', $loop, $logger), \MTG\Http\BrowserFactory::create($loop), $dbPath, 0);
 
         $pack = null;
         $db->ready()->then(static function () use ($db, &$pack): void {

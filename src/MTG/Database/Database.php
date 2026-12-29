@@ -134,11 +134,43 @@ class Database
      * @var string[]
      */
     public const INDEXES = [
+        'CREATE INDEX IF NOT EXISTS "idx_cards_name" ON "cards" ("name")',
+        'CREATE INDEX IF NOT EXISTS "idx_cards_setCode" ON "cards" ("setCode")',
         'CREATE INDEX IF NOT EXISTS "idx_cardIdentifiers_multiverseId" ON "cardIdentifiers" ("multiverseId")',
         'CREATE INDEX IF NOT EXISTS "idx_cardIdentifiers_scryfallId" ON "cardIdentifiers" ("scryfallId")',
+        'CREATE INDEX IF NOT EXISTS "idx_setBoosterContentWeights_setCode_boosterName" ON "setBoosterContentWeights" ("setCode", "boosterName")',
         'CREATE INDEX IF NOT EXISTS "idx_setBoosterContents_setCode_boosterName" ON "setBoosterContents" ("setCode", "boosterName")',
+        'CREATE INDEX IF NOT EXISTS "idx_setBoosterSheets_setCode_boosterName" ON "setBoosterSheets" ("setCode", "boosterName")',
         'CREATE INDEX IF NOT EXISTS "idx_setBoosterSheetCards_setCode_boosterName" ON "setBoosterSheetCards" ("setCode", "boosterName")',
     ];
+
+    /**
+     * Maximum prepared statements cached per open connection.
+     *
+     * @var int
+     */
+    protected const int STATEMENT_CACHE_LIMIT = 64;
+
+    /**
+     * Pre-flipped list column lookup maps, lazily initialized once.
+     *
+     * @var array<string, array<string, true>>|null
+     */
+    private static ?array $listColumnMaps = null;
+
+    /**
+     * Pre-flipped JSON column lookup maps, lazily initialized once.
+     *
+     * @var array<string, array<string, true>>|null
+     */
+    private static ?array $jsonColumnMaps = null;
+
+    /**
+     * Bounded LRU cache of prepared statements for the open connection.
+     *
+     * @var array<string, \PDOStatement>
+     */
+    protected array $statements = [];
 
     /**
      * The open read-only connection, or null while closed.
@@ -315,7 +347,21 @@ class Database
             throw new \LogicException("The {$this->label()} is not open; wait for ready() first.");
         }
 
-        $statement = $this->pdo->prepare($sql);
+        if (isset($this->statements[$sql])) {
+            $statement = $this->statements[$sql];
+            unset($this->statements[$sql]);
+            $this->statements[$sql] = $statement;
+        } else {
+            $statement = $this->pdo->prepare($sql);
+            $this->statements[$sql] = $statement;
+            if (count($this->statements) > self::STATEMENT_CACHE_LIMIT) {
+                $oldest = array_key_first($this->statements);
+                if ($oldest !== null) {
+                    unset($this->statements[$oldest]);
+                }
+            }
+        }
+
         $statement->execute($params);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
         $statement->closeCursor();
@@ -335,16 +381,27 @@ class Database
      */
     public function decode(string $table, array $row): array
     {
+        if (self::$listColumnMaps === null) {
+            self::$listColumnMaps = array_map(
+                static fn (array $cols): array => array_fill_keys($cols, true),
+                self::LIST_COLUMNS,
+            );
+            self::$jsonColumnMaps = array_map(
+                static fn (array $cols): array => array_fill_keys($cols, true),
+                self::JSON_COLUMNS,
+            );
+        }
+
         $types = $this->getColumns($table);
-        $lists = self::LIST_COLUMNS[$table] ?? [];
-        $json = self::JSON_COLUMNS[$table] ?? [];
+        $lists = self::$listColumnMaps[$table] ?? [];
+        $json = self::$jsonColumnMaps[$table] ?? [];
 
         foreach ($row as $column => $value) {
             if ($value === null) {
                 unset($row[$column]);
-            } elseif (in_array($column, $lists, true)) {
+            } elseif (isset($lists[$column])) {
                 $row[$column] = $value === '' ? [] : explode(', ', (string) $value);
-            } elseif (in_array($column, $json, true)) {
+            } elseif (isset($json[$column])) {
                 $row[$column] = json_decode((string) $value, true) ?? [];
             } elseif (($types[$column] ?? null) === 'BOOLEAN') {
                 $row[$column] = (bool) $value;
@@ -453,6 +510,15 @@ class Database
             PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY,
         ]);
 
+        // Read-only performance PRAGMAs for large (~700 MB) SQLite builds.
+        foreach (['PRAGMA query_only = ON', 'PRAGMA temp_store = MEMORY', 'PRAGMA cache_size = -16384', 'PRAGMA mmap_size = 268435456'] as $pragma) {
+            try {
+                $pdo->exec($pragma);
+            } catch (\Throwable) {
+                // Ignore unsupported PRAGMAs on constrained SQLite builds.
+            }
+        }
+
         $statement = $pdo->query('SELECT "version", "date" FROM "meta" LIMIT 1');
         $meta = $statement->fetch(PDO::FETCH_ASSOC) ?: [];
         $statement->closeCursor();
@@ -461,6 +527,7 @@ class Database
         $this->version = $meta['version'] ?? null;
         $this->date = $meta['date'] ?? null;
         $this->columns = [];
+        $this->statements = [];
     }
 
     /**
@@ -468,6 +535,7 @@ class Database
      */
     protected function disconnect(): void
     {
+        $this->statements = [];
         $this->pdo = null;
         $this->version = null;
         $this->date = null;

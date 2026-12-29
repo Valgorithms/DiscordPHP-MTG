@@ -177,13 +177,19 @@ class CardRepository extends AbstractRepository
             return [];
         }
 
-        $rows = $this->database->select(
-            'SELECT "cards".*, "sets"."name" AS "setName" FROM "cards" LEFT JOIN "sets" ON "sets"."code" = "cards"."setCode"'
-            .' WHERE "cards"."uuid" IN ('.implode(', ', array_fill(0, count($uuids), '?')).')',
-            $uuids
-        );
+        $decoded = [];
+        foreach (array_chunk(array_values($uuids), 500) as $chunk) {
+            $rows = $this->database->select(
+                'SELECT "cards".*, "sets"."name" AS "setName" FROM "cards" LEFT JOIN "sets" ON "sets"."code" = "cards"."setCode"'
+                .' WHERE "cards"."uuid" IN ('.implode(', ', array_fill(0, count($chunk), '?')).')',
+                $chunk
+            );
+            foreach ($rows as $row) {
+                $decoded[] = $this->database->decode('cards', $row);
+            }
+        }
 
-        return array_map(fn (array $row) => $this->database->decode('cards', $row), $rows);
+        return $decoded;
     }
 
     /**
@@ -226,28 +232,31 @@ class CardRepository extends AbstractRepository
             return [];
         }
 
-        $in = '('.implode(', ', array_fill(0, count($uuids), '?')).')';
         $related = [];
 
-        foreach (self::ONE_PER_CARD as $attribute => $table) {
-            foreach ($this->database->select("SELECT * FROM \"{$table}\" WHERE \"uuid\" IN {$in}", $uuids) as $row) {
-                $uuid = $row['uuid'];
-                $row = $this->database->decode($table, $row);
-                unset($row['uuid']);
+        foreach (array_chunk(array_values($uuids), 500) as $chunk) {
+            $in = '('.implode(', ', array_fill(0, count($chunk), '?')).')';
 
-                if ($row) {
-                    $related[$uuid][$attribute] = $row;
+            foreach (self::ONE_PER_CARD as $attribute => $table) {
+                foreach ($this->database->select("SELECT * FROM \"{$table}\" WHERE \"uuid\" IN {$in}", $chunk) as $row) {
+                    $uuid = $row['uuid'];
+                    $row = $this->database->decode($table, $row);
+                    unset($row['uuid']);
+
+                    if ($row) {
+                        $related[$uuid][$attribute] = $row;
+                    }
                 }
             }
-        }
 
-        foreach (self::MANY_PER_CARD as $attribute => [$table, $order]) {
-            foreach ($this->database->select("SELECT * FROM \"{$table}\" WHERE \"uuid\" IN {$in} ORDER BY {$order}", $uuids) as $row) {
-                $uuid = $row['uuid'];
-                $row = $this->database->decode($table, $row);
-                unset($row['uuid']);
+            foreach (self::MANY_PER_CARD as $attribute => [$table, $order]) {
+                foreach ($this->database->select("SELECT * FROM \"{$table}\" WHERE \"uuid\" IN {$in} ORDER BY {$order}", $chunk) as $row) {
+                    $uuid = $row['uuid'];
+                    $row = $this->database->decode($table, $row);
+                    unset($row['uuid']);
 
-                $related[$uuid][$attribute][] = $row;
+                    $related[$uuid][$attribute][] = $row;
+                }
             }
         }
 
