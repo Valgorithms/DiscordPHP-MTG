@@ -25,15 +25,14 @@ use MTG\Database\PriceDatabase;
 use MTG\Database\Suggestions;
 use MTG\Helpers\CommandSignature;
 use MTG\Helpers\SearchCache;
+use MTG\Http\BrowserFactory;
 use MTG\Http\Endpoint;
 use MTG\Http\Http;
 use MTG\Modules\Module;
 use MTG\Repository\CardRepository;
 use MTG\Repository\DeckRepository;
 use MTG\Repository\SetRepository;
-use React\Http\Browser;
 use React\Promise\PromiseInterface;
-use React\Socket\Connector;
 
 /**
  * The MTG client class — a DiscordPHP {@see MessageCommandClient} extended
@@ -169,9 +168,9 @@ class MTG extends MessageCommandClient
             '', // MTGJSON is unauthenticated — never forward the Discord bot token to it.
             $this->loop,
             $this->logger,
-            new React($this->loop, $socketOptions),
+            new React($this->loop, BrowserFactory::socketOptions($socketOptions)),
         );
-        $browser = new Browser(new Connector($socketOptions, $this->loop), $this->loop);
+        $browser = BrowserFactory::create($this->loop, $socketOptions);
         $path = (string) ($mtgjson['database'] ?? sys_get_temp_dir().DIRECTORY_SEPARATOR.'mtgjson'.DIRECTORY_SEPARATOR.Database::FILE);
         $interval = (int) ($mtgjson['refresh_interval'] ?? Database::DEFAULT_REFRESH_INTERVAL);
 

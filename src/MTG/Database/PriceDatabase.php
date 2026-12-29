@@ -101,15 +101,17 @@ class PriceDatabase extends Database
         );
 
         $prices = [];
-        foreach ($this->select('SELECT * FROM "prices" WHERE "uuid" IN ('.implode(', ', array_fill(0, count($uuids), '?')).')', array_values($uuids)) as $row) {
-            foreach ($row as $column => $price) {
-                if ($price === null || ! isset($columns[$column])) {
-                    continue;
-                }
+        foreach (array_chunk(array_values(array_unique($uuids)), 500) as $chunk) {
+            foreach ($this->select('SELECT * FROM "prices" WHERE "uuid" IN ('.implode(', ', array_fill(0, count($chunk), '?')).')', $chunk) as $row) {
+                foreach ($row as $column => $price) {
+                    if ($price === null || ! isset($columns[$column])) {
+                        continue;
+                    }
 
-                ['medium' => $medium, 'provider' => $provider, 'kind' => $kind, 'finish' => $finish, 'currency' => $currency] = $columns[$column];
-                $prices[$row['uuid']][$medium][$provider]['currency'] ??= $currency;
-                $prices[$row['uuid']][$medium][$provider][$kind][$finish] = (float) $price;
+                    ['medium' => $medium, 'provider' => $provider, 'kind' => $kind, 'finish' => $finish, 'currency' => $currency] = $columns[$column];
+                    $prices[$row['uuid']][$medium][$provider]['currency'] ??= $currency;
+                    $prices[$row['uuid']][$medium][$provider][$kind][$finish] = (float) $price;
+                }
             }
         }
 

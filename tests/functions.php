@@ -17,7 +17,6 @@ use MTG\Http\Http;
 use MTG\MTG;
 use Psr\Log\NullLogger;
 use React\EventLoop\Loop;
-use React\Http\Browser;
 
 const TIMEOUT = 10;
 
@@ -41,7 +40,7 @@ function database(): Database
     if ($database === null) {
         $loop = Loop::get();
         $logger = new NullLogger();
-        $database = new Database($loop, $logger, new Http('', $loop, $logger, new React($loop)), new Browser(null, $loop), mtgjsonDatabasePath(), 0);
+        $database = new Database($loop, $logger, new Http('', $loop, $logger, new React($loop, \MTG\Http\BrowserFactory::socketOptions())), \MTG\Http\BrowserFactory::create($loop), mtgjsonDatabasePath(), 0);
     }
 
     if (! $database->isOpen()) {
